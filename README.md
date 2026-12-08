@@ -6,6 +6,7 @@ Shared agent skills and primitives, packaged with [APM (Agent Package Manager)](
 
 | Skill | Description |
 | --- | --- |
+| [`create-merge-request`](.apm/skills/create-merge-request/SKILL.md) | Write and open (or update) a GitLab merge request for Barik (KMP, Android + iOS) with `glab`, with before/after evidence: maestro-runner screenshots, recordings, command output and Mermaid diagrams. Invoke with `/create-merge-request`. |
 | [`short-commit`](.apm/skills/short-commit/SKILL.md) | Commit the current work with a short two-line message (subject + one-line body) and no `Co-Authored-By` trailer. Invoke with `/short-commit`. |
 
 ## Install
