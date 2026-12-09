@@ -1,6 +1,6 @@
 name: agent-tools
-version: 0.1.0
-description: Shared agent skills and primitives for Claude Code and other APM targets.
+version: 0.2.0
+description: Shared agent skills, primitives and MCP servers for Claude Code and other APM targets.
 author: J Carlos M
 
 # Publish everything under .apm/ (skills, instructions, prompts, agents, hooks).
@@ -8,3 +8,13 @@ includes: auto
 
 # Left unset on purpose: a package's targets limit which harnesses consumers get it for.
 # targets: [claude, copilot]
+
+# MCP servers shipped by this package. ${CLAUDE_PLUGIN_ROOT} is replaced by the
+# folder APM installs the package into, so the command finds the bundled script.
+dependencies:
+  mcp:
+    - name: odoo
+      registry: false
+      transport: stdio
+      command: uv
+      args: ["run", "${CLAUDE_PLUGIN_ROOT}/mcp/odoo/server.py"]

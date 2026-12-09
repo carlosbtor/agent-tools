@@ -1,6 +1,6 @@
 # agent-tools
 
-Shared agent skills and primitives, packaged with [APM (Agent Package Manager)](https://github.com/microsoft/apm) so they can be installed into Claude Code, GitHub Copilot and other supported harnesses.
+Shared agent skills, primitives and MCP servers, packaged with [APM (Agent Package Manager)](https://github.com/microsoft/apm) so they can be installed into Claude Code, GitHub Copilot and other supported harnesses.
 
 ## Skills
 
@@ -8,6 +8,12 @@ Shared agent skills and primitives, packaged with [APM (Agent Package Manager)](
 | --- | --- |
 | [`create-merge-request`](.apm/skills/create-merge-request/SKILL.md) | Write and open (or update) a GitLab merge request for Barik (KMP, Android + iOS) with `glab`, with before/after evidence: maestro-runner screenshots, recordings, command output and Mermaid diagrams. Invoke with `/create-merge-request`. |
 | [`short-commit`](.apm/skills/short-commit/SKILL.md) | Commit the current work with a short two-line message (subject + one-line body) and no `Co-Authored-By` trailer. Invoke with `/short-commit`. |
+
+## MCP servers
+
+| Server | Description |
+| --- | --- |
+| [`odoo`](mcp/odoo/README.md) | Reads and logs Odoo timesheets, creates and updates project tasks, and searches Odoo records. Runs with [`uv`](https://docs.astral.sh/uv/getting-started/installation/) and needs your Odoo settings in `~/.config/odoo-mcp/.env`; see its [README](mcp/odoo/README.md#configuration). |
 
 ## Install
 
@@ -19,6 +25,12 @@ Install the whole package into a project:
 apm install carlosbtor/agent-tools
 ```
 
+Or install it for all your projects, which is how to set up a new machine:
+
+```bash
+apm install -g carlosbtor/agent-tools
+```
+
 Pin a release, or pick a single skill:
 
 ```bash
@@ -28,11 +40,16 @@ apm install carlosbtor/agent-tools --skill short-commit
 
 APM deploys each skill to the harness folders it detects. For Claude Code that is `.claude/skills/<name>/SKILL.md`.
 
+It also registers the MCP servers listed above with each harness: for Claude Code, in `.mcp.json` for a project install, or in your user settings with `-g`. Only the command goes there, never credentials. Use `--only apm` to skip the MCP servers. If another package depends on agent-tools, its consumers need `--trust-transitive-mcp` to get them.
+
+Each server needs its own setup before it can start (for `odoo`, the `.env` file); its README says what.
+
 ## Layout
 
 ```
 agent-tools/
-├── apm.yml                 # package manifest (name, version, includes)
+├── apm.yml                 # package manifest (name, version, includes, MCP servers)
+├── mcp/<name>/             # MCP server code, one folder per server
 └── .apm/
     ├── skills/<name>/SKILL.md
     ├── instructions/*.instructions.md
@@ -60,6 +77,24 @@ Only `.apm/skills/` exists today. The other folders show where each primitive ty
 
 2. Add it to the table in this README.
 3. Bump `version` in `apm.yml` and release.
+
+## Adding an MCP server
+
+1. Put the server in `mcp/<name>/`, with a README covering its tools and configuration. Prefer a self-contained command such as a [PEP 723](https://peps.python.org/pep-0723/) script run by `uv run`, so consumers need nothing but `uv`.
+2. Declare it under `dependencies.mcp` in `apm.yml`. `${CLAUDE_PLUGIN_ROOT}` stands for the folder APM installs this package into:
+
+   ```yaml
+   dependencies:
+     mcp:
+       - name: <name>
+         registry: false
+         transport: stdio
+         command: uv
+         args: ["run", "${CLAUDE_PLUGIN_ROOT}/mcp/<name>/server.py"]
+   ```
+
+3. Never put secrets in `apm.yml`. Read them from the environment, or from a file outside the package folder (APM replaces that folder on update).
+4. Add it to the MCP servers table in this README, and bump `version` in `apm.yml`.
 
 ## Releasing
 
