@@ -1,5 +1,5 @@
 name: agent-tools
-version: 0.2.0
+version: 0.3.0
 description: Shared agent skills, primitives and MCP servers for Claude Code and other APM targets.
 author: J Carlos M
 

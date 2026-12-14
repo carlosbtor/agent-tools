@@ -7,6 +7,7 @@ Shared agent skills, primitives and MCP servers, packaged with [APM (Agent Packa
 | Skill | Description |
 | --- | --- |
 | [`create-merge-request`](.apm/skills/create-merge-request/SKILL.md) | Write and open (or update) a GitLab merge request for Barik (KMP, Android + iOS) with `glab`, with before/after evidence: maestro-runner screenshots, recordings, command output and Mermaid diagrams. Invoke with `/create-merge-request`. |
+| [`review-tmob-mr`](.apm/skills/review-tmob-mr/SKILL.md) | Review a GitLab MR of the T-mobilitat app (Kotlin / Compose Multiplatform) locally against Kotlin, Compose and team-rule checklists, and print a report. Read-only: posts nothing back. Invoke with `/review-tmob-mr <mr-iid>`. |
 | [`short-commit`](.apm/skills/short-commit/SKILL.md) | Commit the current work with a short two-line message (subject + one-line body) and no `Co-Authored-By` trailer. Invoke with `/short-commit`. |
 
 ## MCP servers
