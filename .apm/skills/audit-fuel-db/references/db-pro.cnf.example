@@ -1,0 +1,25 @@
+# Copy to ~/.config/<project>/db-pro.cnf and run: chmod 600 ~/.config/<project>/db-pro.cnf
+# <project> is bonpreu-api, scatfuel-api or smartfuel-api: `dbq project` prints the exact path.
+# (or put it elsewhere and export DBQ_CNF=/path/to/file)
+#
+# Best: use a dedicated read-only MySQL user (GRANT SELECT, SHOW VIEW only), so the
+# server refuses writes even if every client-side check failed.
+
+[client]
+host=YOUR_DB_HOST
+port=3306
+user=YOUR_READONLY_USER
+password=YOUR_PASSWORD_HERE
+
+# TLS. dbq (like the MariaDB 11.4+ client) verifies the server certificate by
+# default, against the system CAs. For RDS, download the CA bundle and point to it:
+# ssl-ca=/home/you/.config/<project>/rds-global-bundle.pem
+# To keep TLS but skip certificate verification:
+# skip-ssl-verify-server-cert
+# To connect without TLS:
+# skip-ssl
+
+# dbq reads [client], then [mysql], then [dbq]; later groups win.
+# [mysql] keeps the file usable by the mysql CLI too (mysqldump rejects `database`).
+[mysql]
+database=YOUR_DB_NAME
