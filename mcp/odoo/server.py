@@ -335,13 +335,13 @@ def _project_company(project_id: int) -> int:
     return projects[0]["company_id"][0] if projects[0]["company_id"] else _my_companies()[0]
 
 
-def _create_once(model: str, vals: dict, match: dict, ctx: dict, what: str) -> tuple[int, dict]:
-    """Create one record and return (id, extra fields for the tool result). On an HTTP timeout, look
-    for the record before reporting a failure: the create may have been committed anyway."""
+def _write_once(write, model: str, match: dict, ctx: dict, what: str) -> tuple[int, dict]:
+    """Run `write()`, which creates one `model` record and returns its id (or [id]), and return
+    (id, extra fields for the tool result). On an HTTP timeout, look for the record before reporting
+    a failure: the write may have been committed anyway."""
     started = datetime.now(timezone.utc) - timedelta(minutes=1)
     try:
-        ids = odoo.call(model, "create", [[vals]], {"context": ctx},
-                        json2_params={"vals_list": [vals], "context": ctx})
+        ids = write()
     except httpx.TimeoutException:
         dom = [[k, "=", v] for k, v in match.items()]
         dom.append(["create_date", ">=", started.strftime("%Y-%m-%d %H:%M:%S")])
@@ -351,6 +351,13 @@ def _create_once(model: str, vals: dict, match: dict, ctx: dict, what: str) -> t
         raise OdooError(f"Timed out creating the {what}, and it is not in Odoo yet. "
                         "Check Odoo before retrying.") from None
     return (ids[0] if isinstance(ids, list) else ids), {}
+
+
+def _create_once(model: str, vals: dict, match: dict, ctx: dict, what: str) -> tuple[int, dict]:
+    """Create one record, timeout-safe (see _write_once)."""
+    return _write_once(lambda: odoo.call(model, "create", [[vals]], {"context": ctx},
+                                         json2_params={"vals_list": [vals], "context": ctx}),
+                       model, match, ctx, what)
 
 
 def _text_to_html(text: str) -> str:
@@ -476,6 +483,55 @@ def update_task(task_id: int, name: str | None = None, description: str | None =
     odoo.call("project.task", "write", [[task_id], vals], {"context": ctx},
               json2_params={"ids": [task_id], "vals": vals, "context": ctx})
     return {"id": task_id, "updated_fields": sorted(vals)}
+
+
+def _mention_html(partners: list[dict]) -> str:
+    """@mention links, in the markup the Odoo composer produces."""
+    return " ".join(
+        f'<a href="/odoo/res.partner/{p["id"]}" class="o_mail_redirect" data-oe-id="{p["id"]}" '
+        f'data-oe-model="res.partner" target="_blank">@{html.escape(p["name"])}</a>'
+        for p in partners)
+
+
+@mcp.tool()
+def log_note(task_id: int, body: str, mention_partner_ids: list[int] | None = None) -> dict:
+    """Post ONE internal note ("Log note" in the chatter) on a task, as me. Followers are not
+    emailed; only the mentioned partners are notified.
+    `body` is plain text: blank lines separate paragraphs, lines starting with '- ' become bullet
+    points. `mention_partner_ids` are res.partner ids (a user's partner is res.users.partner_id),
+    shown as @Name at the start of the note. If Odoo is slow, the server checks whether the note
+    was saved anyway before reporting a failure, so do not retry a successful-looking call."""
+    if not body.strip():
+        raise OdooError("body must not be empty")
+    tasks = _search_read("project.task", [["id", "=", task_id]], ["project_id", "name"], 1,
+                         context=all_companies_ctx())
+    if not tasks:
+        raise OdooError(f"Task {task_id} not found")
+    project_id = tasks[0]["project_id"][0] if tasks[0]["project_id"] else None
+    ctx = company_ctx(_project_company(project_id)) if project_id else all_companies_ctx()
+
+    partner_ids = list(dict.fromkeys(mention_partner_ids or []))
+    body_html = _text_to_html(body)
+    if partner_ids:
+        partners = _search_read("res.partner", [["id", "in", partner_ids]], ["name"], len(partner_ids),
+                                context=all_companies_ctx())
+        missing = set(partner_ids) - {p["id"] for p in partners}
+        if missing:
+            raise OdooError(f"Partners not found: {sorted(missing)}")
+        partners.sort(key=lambda p: partner_ids.index(p["id"]))
+        body_html = f"<p>{_mention_html(partners)}</p>" + body_html
+
+    # body_is_html: from Odoo 18 on, a plain-string body is escaped and shows its tags as text.
+    params = {"body": body_html, "body_is_html": True, "message_type": "comment",
+              "subtype_xmlid": "mail.mt_note", "partner_ids": partner_ids}
+    me = _search_read("res.users", [["id", "=", odoo.my_uid()]], ["partner_id"], 1)[0]["partner_id"][0]
+    match = {"model": "project.task", "res_id": task_id, "author_id": me, "message_type": "comment"}
+    message_id, extra = _write_once(
+        lambda: odoo.call("project.task", "message_post", [[task_id]], {**params, "context": ctx},
+                          json2_params={"ids": [task_id], **params, "context": ctx}),
+        "mail.message", match, ctx, "note")
+    return {"message_id": message_id, "task_id": task_id, "task": tasks[0]["name"],
+            "mentioned_partner_ids": partner_ids, **extra}
 
 
 if __name__ == "__main__":

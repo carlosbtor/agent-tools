@@ -15,10 +15,11 @@ An [MCP](https://modelcontextprotocol.io) server that lets an AI assistant read 
 | `log_timesheet` | Creates one timesheet line. **Writes to Odoo.** |
 | `create_task` | Creates one task in a project, assigned to you by default. **Writes to Odoo.** |
 | `update_task` | Changes a task's title, description or stage. **Writes to Odoo.** |
+| `log_note` | Posts an internal note ("Log note") on a task, optionally @mentioning people. **Writes to Odoo.** |
 
-Descriptions are plain text: blank lines separate paragraphs and lines starting with `- ` become bullet points. `update_task` can either add text below the current description (`append_to_description`) or replace it (`description`).
+Descriptions are plain text: blank lines separate paragraphs and lines starting with `- ` become bullet points. `update_task` can either add text below the current description (`append_to_description`) or replace it (`description`). `log_note` takes the same plain text; the people in `mention_partner_ids` (their `res.partner` ids) appear as @Name at the start of the note and are the only ones notified, as with a note written in Odoo.
 
-`log_timesheet` checks that the hours are between 0 and 24 and that the task is an open task of the project. It books the hours on your employee record in the project's company. If Odoo is slow and the request times out, it checks whether the line was saved before reporting a failure, so retrying doesn't create duplicates. `create_task` does the same.
+`log_timesheet` checks that the hours are between 0 and 24 and that the task is an open task of the project. It books the hours on your employee record in the project's company. If Odoo is slow and the request times out, it checks whether the line was saved before reporting a failure, so retrying doesn't create duplicates. `create_task` and `log_note` do the same.
 
 ## Requirements
 
