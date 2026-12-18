@@ -22,6 +22,7 @@ from __future__ import annotations
 import functools
 import html
 import os
+import re
 import sys
 import threading
 import time
@@ -360,33 +361,58 @@ def _create_once(model: str, vals: dict, match: dict, ctx: dict, what: str) -> t
                        model, match, ctx, what)
 
 
+_LINK_RE = re.compile(r"\[([^\]\n]+)\]\((https?://[^\s)]+)\)|(https?://[^\s<>\"]+)")
+
+
+def _inline_html(text: str) -> str:
+    """Escape one line, turning [label](url) and bare http(s) URLs into links."""
+    out: list[str] = []
+    pos = 0
+    for m in _LINK_RE.finditer(text):
+        label, url, bare = m.groups()
+        trail = ""
+        if bare:
+            url = bare.rstrip(".,;:!?)")
+            trail = bare[len(url):]
+        out.append(html.escape(text[pos:m.start()]))
+        out.append(f'<a href="{html.escape(url)}" target="_blank" rel="noreferrer noopener">'
+                   f'{html.escape(label or url)}</a>{html.escape(trail)}')
+        pos = m.end()
+    out.append(html.escape(text[pos:]))
+    return "".join(out)
+
+
 def _text_to_html(text: str) -> str:
     """Plain text -> Odoo HTML: blank lines separate paragraphs, lines starting with '- ' or '* '
-    become bullet lists, other line breaks are kept."""
+    become bullet lists (right under the line before them when no blank line separates them),
+    other line breaks are kept, [label](url) and bare http(s) URLs become
+    links."""
     out: list[str] = []
     para: list[str] = []
     items: list[str] = []
 
     def flush() -> None:
-        if para:
+        ul = "<ul>" + "".join(f"<li>{i}</li>" for i in items) + "</ul>" if items else ""
+        if para and ul:
+            # A paragraph followed directly by its list: one block, so no margin splits them.
+            out.append("<div>" + "<br>".join(para) + ul + "</div>")
+        elif para:
             out.append("<p>" + "<br>".join(para) + "</p>")
-            para.clear()
-        if items:
-            out.append("<ul>" + "".join(f"<li>{i}</li>" for i in items) + "</ul>")
-            items.clear()
+        else:
+            out.append(ul)
+        para.clear()
+        items.clear()
 
     for raw in text.strip().splitlines():
         line = raw.strip()
         if not line:
             flush()
         elif line[:2] in ("- ", "* "):
-            if para:
-                flush()
-            items.append(html.escape(line[2:].strip()))
+            items.append(_inline_html(line[2:].strip()))
         else:
             if items:
                 flush()
-            para.append(html.escape(line))
+            para.append(_inline_html(line))
     flush()
     return "".join(out)
 
@@ -429,7 +455,8 @@ def create_task(project_id: int, name: str, description: str = "", stage_id: int
                 assign_to_me: bool = True) -> dict:
     """Create ONE task in a project.
     `description` is plain text: blank lines separate paragraphs, lines starting with '- ' become
-    bullet points. `stage_id` comes from list_stages (default: the project's first stage).
+    bullet points, [label](url) and bare http(s) URLs become links. `stage_id` comes from
+    list_stages (default: the project's first stage).
     The task is assigned to me unless assign_to_me is false."""
     name = name.strip()
     if not name:
@@ -454,7 +481,8 @@ def update_task(task_id: int, name: str | None = None, description: str | None =
     """Update ONE task. Only the arguments you pass are changed.
     `description` REPLACES the whole description; `append_to_description` adds text below the
     existing one (use it unless asked to rewrite). Both are plain text: blank lines separate
-    paragraphs, lines starting with '- ' become bullet points. `stage_id` comes from list_stages."""
+    paragraphs, lines starting with '- ' become bullet points, [label](url) and bare http(s) URLs
+    become links. `stage_id` comes from list_stages."""
     if description is not None and append_to_description is not None:
         raise OdooError("Pass either description (replace) or append_to_description, not both")
     tasks = _search_read("project.task", [["id", "=", task_id]], ["project_id", "description"], 1,
@@ -493,12 +521,26 @@ def _mention_html(partners: list[dict]) -> str:
         for p in partners)
 
 
+def _note_html(body: str, partner_ids: list[int]) -> str:
+    """Note body as Odoo HTML, with the @mentions of `partner_ids` in a first paragraph."""
+    body_html = _text_to_html(body)
+    if not partner_ids:
+        return body_html
+    partners = _search_read("res.partner", [["id", "in", partner_ids]], ["name"], len(partner_ids),
+                            context=all_companies_ctx())
+    missing = set(partner_ids) - {p["id"] for p in partners}
+    if missing:
+        raise OdooError(f"Partners not found: {sorted(missing)}")
+    partners.sort(key=lambda p: partner_ids.index(p["id"]))
+    return f"<p>{_mention_html(partners)}</p>" + body_html
+
+
 @mcp.tool()
 def log_note(task_id: int, body: str, mention_partner_ids: list[int] | None = None) -> dict:
     """Post ONE internal note ("Log note" in the chatter) on a task, as me. Followers are not
     emailed; only the mentioned partners are notified.
     `body` is plain text: blank lines separate paragraphs, lines starting with '- ' become bullet
-    points. `mention_partner_ids` are res.partner ids (a user's partner is res.users.partner_id),
+    points, [label](url) and bare http(s) URLs become links. `mention_partner_ids` are res.partner ids (a user's partner is res.users.partner_id),
     shown as @Name at the start of the note. If Odoo is slow, the server checks whether the note
     was saved anyway before reporting a failure, so do not retry a successful-looking call."""
     if not body.strip():
@@ -511,15 +553,7 @@ def log_note(task_id: int, body: str, mention_partner_ids: list[int] | None = No
     ctx = company_ctx(_project_company(project_id)) if project_id else all_companies_ctx()
 
     partner_ids = list(dict.fromkeys(mention_partner_ids or []))
-    body_html = _text_to_html(body)
-    if partner_ids:
-        partners = _search_read("res.partner", [["id", "in", partner_ids]], ["name"], len(partner_ids),
-                                context=all_companies_ctx())
-        missing = set(partner_ids) - {p["id"] for p in partners}
-        if missing:
-            raise OdooError(f"Partners not found: {sorted(missing)}")
-        partners.sort(key=lambda p: partner_ids.index(p["id"]))
-        body_html = f"<p>{_mention_html(partners)}</p>" + body_html
+    body_html = _note_html(body, partner_ids)
 
     # body_is_html: from Odoo 18 on, a plain-string body is escaped and shows its tags as text.
     params = {"body": body_html, "body_is_html": True, "message_type": "comment",
@@ -532,6 +566,31 @@ def log_note(task_id: int, body: str, mention_partner_ids: list[int] | None = No
         "mail.message", match, ctx, "note")
     return {"message_id": message_id, "task_id": task_id, "task": tasks[0]["name"],
             "mentioned_partner_ids": partner_ids, **extra}
+
+
+@mcp.tool()
+def update_note(message_id: int, body: str, mention_partner_ids: list[int] | None = None) -> dict:
+    """Replace the text of ONE internal note I posted on a task (message_id from log_note).
+    `body` and `mention_partner_ids` work as in log_note and replace the whole note, mentions
+    included, so pass the mentions again to keep them. Nobody is notified of the edit."""
+    if not body.strip():
+        raise OdooError("body must not be empty")
+    ctx = all_companies_ctx()
+    msgs = _search_read("mail.message", [["id", "=", message_id]],
+                        ["model", "res_id", "author_id", "message_type", "subtype_id"], 1, context=ctx)
+    if not msgs:
+        raise OdooError(f"Message {message_id} not found")
+    msg = msgs[0]
+    me = _search_read("res.users", [["id", "=", odoo.my_uid()]], ["partner_id"], 1)[0]["partner_id"][0]
+    internal = msg["subtype_id"] and _search_read(
+        "mail.message.subtype", [["id", "=", msg["subtype_id"][0]], ["internal", "=", True]], ["id"], 1)
+    if (msg["model"] != "project.task" or msg["message_type"] != "comment"
+            or not msg["author_id"] or msg["author_id"][0] != me or not internal):
+        raise OdooError(f"Message {message_id} is not an internal note of mine on a task")
+    vals = {"body": _note_html(body, list(dict.fromkeys(mention_partner_ids or [])))}
+    odoo.call("mail.message", "write", [[message_id], vals], {"context": ctx},
+              json2_params={"ids": [message_id], "vals": vals, "context": ctx})
+    return {"message_id": message_id, "task_id": msg["res_id"]}
 
 
 if __name__ == "__main__":
