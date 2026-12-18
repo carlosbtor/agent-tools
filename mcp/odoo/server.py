@@ -522,7 +522,7 @@ def _mention_html(partners: list[dict]) -> str:
 
 
 def _note_html(body: str, partner_ids: list[int]) -> str:
-    """Note body as Odoo HTML, with the @mentions of `partner_ids` in a first paragraph."""
+    """Note body as Odoo HTML, with the @mentions of `partner_ids` opening its first paragraph."""
     body_html = _text_to_html(body)
     if not partner_ids:
         return body_html
@@ -532,7 +532,11 @@ def _note_html(body: str, partner_ids: list[int]) -> str:
     if missing:
         raise OdooError(f"Partners not found: {sorted(missing)}")
     partners.sort(key=lambda p: partner_ids.index(p["id"]))
-    return f"<p>{_mention_html(partners)}</p>" + body_html
+    mentions = _mention_html(partners)
+    if not body_html.startswith("<p>"):
+        return f"<p>{mentions}</p>" + body_html
+    rest = body_html[3:]
+    return f"<p>{mentions}{'' if rest[:1] in ',.;:' else ' '}{rest}"
 
 
 @mcp.tool()
@@ -541,8 +545,9 @@ def log_note(task_id: int, body: str, mention_partner_ids: list[int] | None = No
     emailed; only the mentioned partners are notified.
     `body` is plain text: blank lines separate paragraphs, lines starting with '- ' become bullet
     points, [label](url) and bare http(s) URLs become links. `mention_partner_ids` are res.partner ids (a user's partner is res.users.partner_id),
-    shown as @Name at the start of the note. If Odoo is slow, the server checks whether the note
-    was saved anyway before reporting a failure, so do not retry a successful-looking call."""
+    shown as @Name at the start of the note's first paragraph (start `body` with ', ...' to
+    address them). If Odoo is slow, the server checks whether the note was saved anyway before
+    reporting a failure, so do not retry a successful-looking call."""
     if not body.strip():
         raise OdooError("body must not be empty")
     tasks = _search_read("project.task", [["id", "=", task_id]], ["project_id", "name"], 1,
