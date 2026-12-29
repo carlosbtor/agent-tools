@@ -10,7 +10,7 @@ BODY="${1:?usage: upload-evidence.sh <mr-body.md>}"
 
 # Absolute local paths inside Markdown links/images: ](/path/file.ext)
 paths=$(grep -oE '\]\((/[^)[:space:]]+\.(png|jpe?g|gif|webp|mp4|mov|webm))\)' "$BODY" \
-  | sed -E 's/^\]\((.*)\)$/\1/' | sort -u || true)
+  | sed -E 's/^\]\((.*)\)$/\1/' | grep -v '^/uploads/' | sort -u || true)
 
 [ -n "$paths" ] || { echo "No local files referenced in $BODY"; exit 0; }
 
